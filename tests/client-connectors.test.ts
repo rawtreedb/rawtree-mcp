@@ -237,7 +237,11 @@ describe('RawTreeClient connector routes', () => {
     await expect(
       client.addConnectorDestination('connector/id', destination, scope),
     ).resolves.toEqual(updated);
-    expect(calls.map(({ init }) => init.method)).toEqual(['GET', 'PATCH', 'GET']);
+    expect(calls.map(({ init }) => init.method)).toEqual([
+      'GET',
+      'PATCH',
+      'GET',
+    ]);
   });
 
   it('rejects S3 destination changes before sending PATCH', async () => {
