@@ -635,13 +635,20 @@ export class RawTreeClient {
     );
   }
 
-  async query(sql: string, scope: RawTreeScope = {}): Promise<unknown> {
+  async query(
+    sql: string,
+    scope: RawTreeScope = {},
+    parameters?: Record<string, string | number | boolean>,
+  ): Promise<unknown> {
     return this.requestJson(
       'POST',
       this.apiPath('/query'),
       this.scoped(
         {
-          body: { sql },
+          body:
+            parameters && Object.keys(parameters).length > 0
+              ? { sql, parameters }
+              : { sql },
         },
         scope,
       ),
