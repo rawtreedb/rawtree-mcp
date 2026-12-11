@@ -54,7 +54,7 @@ export function addConnectorTools(
 
 **Returns:** The connector status, sanitized connection settings, destinations with their source configuration, revision, and timestamps. Stored credentials are never returned.
 
-**When to use:** Inspect the latest connector before changing its status. Configuration changes require deleting the connector and creating a new one.`,
+**When to use:** Inspect the latest connector before adding a destination or changing its status.`,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -136,6 +136,38 @@ export function addConnectorTools(
           },
           window_seconds,
         ),
+      ),
+  );
+
+  server.registerTool(
+    'add-connector-destination',
+    {
+      title: 'Add Connector Destination',
+      description: `**Purpose:** Add one Kafka topic-to-table or NATS JetStream consumer-to-table destination to an existing connector without changing its current destinations.
+
+**Behavior:** S3 connector configuration is immutable; delete and recreate an S3 connector to change its destinations or settings. This tool supports Kafka and NATS only. The tool reads the latest connector, preserves every existing destination, and appends the new destination. For Kafka, omit group_id to generate an independent consumer group. For NATS, supply nats_stream and nats_consumer for an existing durable pull consumer with explicit acknowledgements. An exact existing database/table destination is treated as an idempotent success; conflicting settings are rejected.
+
+**Auth:** Requires organization-admin access.
+
+**Safety:** Confirm the exact organization, cluster, connector ID, source topics or stream, consumer group or durable consumer, database, and table before calling.`,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+      inputSchema: {
+        ...scopeInput,
+        connectorId,
+        destination: destinationInput,
+      },
+    },
+    async ({ organization, cluster, connectorId, destination }) =>
+      namedJsonResult(
+        'Add connector destination result',
+        await rawtree.addConnectorDestination(connectorId, destination, {
+          organization,
+          cluster,
+        }),
       ),
   );
 

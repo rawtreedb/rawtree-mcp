@@ -723,6 +723,7 @@ App tools require a user credential. Organization members can list apps; install
 - `get-connector` — Get one connector's status and sanitized configuration.
 - `create-connector` — Create an active Kafka or NATS JetStream connector with one or more destinations.
 - `get-connector-metrics` — Read raw stored metric observations for a connector (last 300 seconds by default).
+- `add-connector-destination` — Preserve the existing destinations and add a Kafka topic-to-table or NATS consumer-to-table destination.
 - `set-connector-status` — Pause or resume all destinations in a connector.
 
 Connector tools use the same nested field names as the RawTree API. A minimal
@@ -795,12 +796,17 @@ Omit `auth` for an unauthenticated broker. TLS uses standard certificate and
 hostname verification; custom CAs and verification overrides are not supported.
 NATS accepts the same optional `batch` settings as Kafka.
 
-Connector settings and destinations are immutable. To change them, delete the
-connector through the product API and create a new connector. Pause or resume
-using `set-connector-status` with `status: "paused"` or `status: "active"`.
-The same durable consumers are retained, subject to broker retention.
+S3 connector configuration is immutable: delete and recreate the connector to change its settings or destinations. Kafka and NATS destination editing remains supported. MCP does not provide a Postgres configuration editing tool.
 
-Creating connectors and changing status require a user
+To add another NATS destination, call `add-connector-destination` with
+`organization`, `cluster`, `connectorId`, and a `destination` object containing
+`nats_stream`, `nats_consumer`, `database`, and `table`. An identical destination
+for the same database/table is an idempotent success; conflicting source fields
+are rejected. Existing destination IDs are preserved. Pause or resume using
+`set-connector-status` with `status: "paused"` or `status: "active"`; the same
+durable consumers are retained, subject to broker retention.
+
+Creating connectors, adding destinations, and changing status require a user
 credential with organization-admin access. Credentials are encrypted by RawTree
 and omitted from connector responses. Do not repeat passwords, tokens, or NKey
 seeds in confirmations or logs.
