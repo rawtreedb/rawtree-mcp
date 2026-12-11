@@ -762,6 +762,68 @@ export class RawTreeClient {
     );
   }
 
+  async runWorkflow(
+    id: string,
+    input: {
+      parameters?: Record<string, string | number | boolean>;
+      idempotencyKey?: string;
+    },
+    scope: WorkflowScope,
+  ): Promise<unknown> {
+    const { parameters, idempotencyKey } = input;
+    return this.requestJson(
+      'POST',
+      `${this.apiPath('/workflows')}/${encodePathPart(id)}/runs`,
+      this.clusterScoped(
+        {
+          ...(parameters && Object.keys(parameters).length > 0
+            ? { body: { parameters } }
+            : {}),
+          ...(idempotencyKey
+            ? { headers: { 'Idempotency-Key': idempotencyKey } }
+            : {}),
+        },
+        scope,
+      ),
+    );
+  }
+
+  async listWorkflowRuns(
+    id: string,
+    query: QueryParams,
+    scope: WorkflowScope,
+  ): Promise<unknown> {
+    return this.requestJson(
+      'GET',
+      `${this.apiPath('/workflows')}/${encodePathPart(id)}/runs`,
+      this.clusterScoped({ query }, scope),
+    );
+  }
+
+  async cancelWorkflowRun(
+    id: string,
+    runId: string,
+    scope: WorkflowScope,
+  ): Promise<unknown> {
+    return this.requestJson(
+      'POST',
+      `${this.apiPath('/workflows')}/${encodePathPart(id)}/runs/${encodePathPart(runId)}/cancel`,
+      this.clusterScoped({}, scope),
+    );
+  }
+
+  async listWorkflowLogs(
+    id: string,
+    query: QueryParams,
+    scope: WorkflowScope,
+  ): Promise<unknown> {
+    return this.requestJson(
+      'GET',
+      `${this.apiPath('/workflows')}/${encodePathPart(id)}/logs`,
+      this.clusterScoped({ query }, scope),
+    );
+  }
+
   async listLogs(
     query: QueryParams,
     scope: RawTreeScope = {},

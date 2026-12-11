@@ -44,6 +44,13 @@ const names = [
   'update-workflow',
   'delete-workflow',
 ];
+const runNames = [
+  'run-workflow',
+  'list-workflow-runs',
+  'cancel-workflow-run',
+  'list-workflow-logs',
+];
+const runId = '00000000-0000-4000-8000-000000000009';
 const apiUrl = 'https://api.rawtree.com/v1/workflows';
 const query = '';
 const json = (body: unknown, status = 200) =>
@@ -122,7 +129,7 @@ describe('workflow MCP tools', () => {
     }
     expect(
       tools.filter((t) => t.name.includes('workflow')).map((t) => t.name),
-    ).toEqual(names);
+    ).toEqual([...names, ...runNames]);
     expect(tools.some((t) => t.name.includes('trigger'))).toBe(false);
     const create = tools.find((t) => t.name === 'create-workflow');
     expect(create?.inputSchema.required).toEqual([
@@ -134,6 +141,87 @@ describe('workflow MCP tools', () => {
     expect(
       tools.find((t) => t.name === 'update-workflow')?.inputSchema.required,
     ).toEqual(['organization', 'cluster', 'id']);
+  });
+
+  it('starts a run with parameters and an idempotency key', async () => {
+    const accepted = {
+      id: runId,
+      workflow_id: id,
+      query_id: 'q1',
+      source: 'manual',
+    };
+    const { client, fetchFn } = await connect([json(accepted, 202)]);
+    const result = await client.callTool({
+      name: 'run-workflow',
+      arguments: {
+        ...scope,
+        id,
+        parameters: { n: 3, tenant: 'a' },
+        idempotency_key: 'retry-1',
+      },
+    });
+    expect(result.content).toEqual(content(accepted));
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(String(url)).toBe(`${apiUrl}/${id}/runs`);
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      parameters: { n: 3, tenant: 'a' },
+    });
+    expect(new Headers(init?.headers).get('Idempotency-Key')).toBe('retry-1');
+  });
+
+  it('starts a run without a body when there are no parameters', async () => {
+    const { client, fetchFn } = await connect([json({ id: runId }, 202)]);
+    await client.callTool({
+      name: 'run-workflow',
+      arguments: { ...scope, id },
+    });
+    const [, init] = fetchFn.mock.calls[0];
+    expect(init?.body).toBeUndefined();
+    expect(new Headers(init?.headers).has('Idempotency-Key')).toBe(false);
+  });
+
+  it('lists runs and logs with their query filters', async () => {
+    const page = { runs: [], next_cursor: null };
+    const logs = { logs: [], next_cursor: null, from: 1, to: 2 };
+    const { client, fetchFn } = await connect([json(page), json(logs)]);
+    await client.callTool({
+      name: 'list-workflow-runs',
+      arguments: { ...scope, id, run_id: runId, limit: 5 },
+    });
+    await client.callTool({
+      name: 'list-workflow-logs',
+      arguments: { ...scope, id, from: 1, to: 2, limit: 10 },
+    });
+    const runsUrl = new URL(String(fetchFn.mock.calls[0][0]));
+    expect(runsUrl.pathname).toBe(`/v1/workflows/${id}/runs`);
+    expect(Object.fromEntries(runsUrl.searchParams)).toMatchObject({
+      run_id: runId,
+      limit: '5',
+    });
+    const logsUrl = new URL(String(fetchFn.mock.calls[1][0]));
+    expect(logsUrl.pathname).toBe(`/v1/workflows/${id}/logs`);
+    expect(Object.fromEntries(logsUrl.searchParams)).toMatchObject({
+      from: '1',
+      to: '2',
+      limit: '10',
+    });
+  });
+
+  it('confirms cancellation after an empty 202', async () => {
+    const { client, fetchFn } = await connect([
+      new Response(null, { status: 202 }),
+    ]);
+    const result = await client.callTool({
+      name: 'cancel-workflow-run',
+      arguments: { ...scope, id, run_id: runId },
+    });
+    expect(result.content).toEqual(
+      content({ id, run_id: runId, cancel_requested: true }),
+    );
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(String(url)).toContain(`/v1/workflows/${id}/runs/${runId}/cancel`);
+    expect(init?.method).toBe('POST');
   });
 
   it('lists and gets complete objects without inheriting the default database', async () => {
