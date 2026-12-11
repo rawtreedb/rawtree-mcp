@@ -143,6 +143,25 @@ describe('run-query contract', () => {
     });
   });
 
+  it('sends placeholder parameters with the SQL and omits them when absent', async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => Response.json({ rows: 0 }));
+    const client = await connect(fetchFn);
+    const sql = 'SELECT {n:UInt32}, {tenants:Array(String)}';
+    const parameters = { n: 3, tenants: "['a','b']", live: true };
+    await client.callTool({
+      name: 'run-query',
+      arguments: { sql, parameters },
+    });
+    await client.callTool({
+      name: 'run-query',
+      arguments: { sql: 'SELECT 1' },
+    });
+    const bodies = fetchFn.mock.calls.map(([, init]) =>
+      JSON.parse(String(init?.body)),
+    );
+    expect(bodies).toEqual([{ sql, parameters }, { sql: 'SELECT 1' }]);
+  });
+
   it('returns backend permission errors without retrying or suggesting login', async () => {
     const fetchFn = vi.fn<typeof fetch>(async () =>
       Response.json(

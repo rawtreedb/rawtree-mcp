@@ -70,6 +70,8 @@ Supported statements and permissions:
 - CREATE NAMED COLLECTION [IF NOT EXISTS] <name> AS key = literal, ...: admin API key or organization administrator session. Unique keys with string/numeric/boolean values and optional OVERRIDABLE/NOT OVERRIDABLE; no ALTER or DROP.
 - CREATE HANDLER [IF NOT EXISTS] <name> URL '/path' [METHODS (GET)] AS SELECT ..., ALTER HANDLER <name> URL '/path' [METHODS (GET)] AS SELECT ..., DROP HANDLER [IF EXISTS] <name>: admin API key or organization administrator session, with a selected cluster and database. Exact paths and read-only SELECT queries only; no URL REGEXP, other methods, or url()/urlCluster() sources. SQL executes as submitted; optional ON CLUSTER 'default' follows the name and is never added automatically. Handler parameters cannot use Platform database or execution setting names.
 
+Parameters: write \`{name:Type}\` placeholders in SELECT, WITH, EXPLAIN, DESCRIBE, or INSERT ... SELECT and pass their values in \`parameters\`, for example sql \`SELECT * FROM events WHERE user_id = {user:String} LIMIT {n:UInt32}\` with parameters \`{"user": "u_1", "n": 10}\`. Prefer this over interpolating values into the SQL. Values are strings, numbers, or booleans (at most 100); RawTree parses each as its placeholder's type, so pass arrays and tuples as SQL text, such as \`['a','b']\`. Other statement families reject parameters.
+
 Role, workload/resource, profile, policy, and named-collection management accept optional ON CLUSTER 'default' and preserve the engine's replication semantics; row policies with ON CLUSTER require an explicit matching database.table. These management operations and handlers can affect the cluster beyond the selected database. All write families, including handler DDL, are unavailable in RawTree's internal organization. Statements outside the listed forms, including standalone UPDATE, DROP TABLE, RENAME TABLE, and column or partition ALTER operations, are unsupported; use delete-table for table deletion.
 
 Returns JSON meta, data, rows, statistics, and optional hints. DDL normally returns an empty result; handler DDL returns empty meta/data and rows: 0, with statistics. INSERT SELECT reports statistics.written_rows; KILL MUTATION returns matched mutations. MATERIALIZE/CLEAR run in the background: inspect system.mutations for progress and system.projections or system.data_skipping_indices for definitions. Repeating writes may duplicate data or change state; inspect results before retrying. For exploratory reads, use LIMIT and deterministic ORDER BY.
@@ -88,13 +90,20 @@ Detailed syntax and replication limits: https://rawtree.com/docs/reference/api, 
           .describe(
             'One supported SQL statement to execute: a read query or an authorized INSERT SELECT, CREATE TABLE, CREATE MATERIALIZED VIEW, ALTER TABLE, DELETE FROM, KILL MUTATION, or management statement listed in the tool description. Writes can change persistent state. Use LIMIT for exploratory reads.',
           ),
+        parameters: z
+          .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+          .optional()
+          .describe(
+            'Values for {name:Type} placeholders in the SQL, keyed by placeholder name. Only read queries and INSERT ... SELECT accept parameters.',
+          ),
       },
     },
-    async ({ organization, cluster, database, sql }) =>
+    async ({ organization, cluster, database, sql, parameters }) =>
       jsonResult(
         await rawtree.query(
           sql,
           requestScope({ organization, cluster, database }),
+          parameters,
         ),
       ),
   );

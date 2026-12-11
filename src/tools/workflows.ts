@@ -270,4 +270,124 @@ export function addWorkflowTools(server: McpServer, rawtree: RawTreeClient) {
       return jsonResult({ id, deleted: true });
     },
   );
+
+  const runId = z
+    .uuid()
+    .describe('Run ID from run-workflow or list-workflow-runs.');
+  const parameterValues = z.record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean()]),
+  );
+
+  server.registerTool(
+    'run-workflow',
+    {
+      title: 'Run Workflow',
+      description: `Execute a saved workflow once, independently of its schedule; the schedule is not changed. parameters bind values to the workflow SQL's {name:Type} placeholders for this run only: strings, numbers, or booleans, parsed as each placeholder's type. An omitted Nullable placeholder is NULL; any other omitted placeholder fails the run. Scheduled workflows reject parameterized SQL, so run those on demand or make the workflow manual-only. Returns { id, workflow_id, query_id, source } when the run is accepted; acceptance does not mean the query or sink deliveries have finished, so poll list-workflow-runs with run_id. Pass the same idempotency_key to recover the same run after a timeout. ${auth}`,
+      inputSchema: selected.extend({
+        parameters: parameterValues
+          .optional()
+          .describe('Placeholder values keyed by name, at most 100.'),
+        idempotency_key: z
+          .string()
+          .regex(/^[\x21-\x7e]{1,128}$/)
+          .optional()
+          .describe(
+            'Retry key of 1 to 128 visible ASCII characters without spaces, scoped to this workflow.',
+          ),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+      },
+    },
+    async ({ organization, cluster, id, parameters, idempotency_key }) =>
+      jsonResult(
+        await rawtree.runWorkflow(
+          id,
+          { parameters, idempotencyKey: idempotency_key },
+          { organization, cluster },
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'list-workflow-runs',
+    {
+      title: 'List Workflow Runs',
+      description: `List manual and scheduled runs of a workflow. Active runs come first, then finished runs by descending finish time. A run stays running until every sink it handed rows to reports delivery, and fails if a delivery failed or is unconfirmed after 65 minutes. Visibility is eventually consistent, so a just-started run may not appear yet. Pass run_id to look up one run, or cursor (the next_cursor of a previous page) to continue; not both. Organization members may read.`,
+      inputSchema: selected.extend({
+        limit: z.number().int().min(1).max(100).optional(),
+        cursor: z.string().optional(),
+        run_id: runId.optional(),
+      }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+    },
+    async ({ organization, cluster, id, limit, cursor, run_id }) =>
+      jsonResult(
+        await rawtree.listWorkflowRuns(
+          id,
+          { limit, cursor, run_id },
+          { organization, cluster },
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'cancel-workflow-run',
+    {
+      title: 'Cancel Workflow Run',
+      description: `Request cancellation of one manual or scheduled run without changing the workflow's schedule. Acceptance is asynchronous and does not undo completed writes. Repeating the request is safe; already canceled runs are accepted and other finished runs fail with a conflict. Returns { id, run_id, cancel_requested: true }. ${auth}`,
+      inputSchema: selected.extend({ run_id: runId }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+      },
+    },
+    async ({ organization, cluster, id, run_id }) => {
+      await rawtree.cancelWorkflowRun(id, run_id, { organization, cluster });
+      return jsonResult({ id, run_id, cancel_requested: true });
+    },
+  );
+
+  server.registerTool(
+    'list-workflow-logs',
+    {
+      title: 'List Workflow Logs',
+      description: `List workflow execution and sink delivery logs, with outcome, error code, message and hint, row counts, and durations per event. Defaults to the last 24 hours; the range may span at most seven days. Returns { logs, next_cursor, from, to }; pass next_cursor as cursor for the next page. Organization members may read.`,
+      inputSchema: selected.extend({
+        from: z
+          .number()
+          .int()
+          .optional()
+          .describe('Inclusive start in Unix milliseconds.'),
+        to: z
+          .number()
+          .int()
+          .optional()
+          .describe('Exclusive end in Unix milliseconds.'),
+        cursor: z.string().optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+      }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+    },
+    async ({ organization, cluster, id, from, to, cursor, limit }) =>
+      jsonResult(
+        await rawtree.listWorkflowLogs(
+          id,
+          { from, to, cursor, limit },
+          { organization, cluster },
+        ),
+      ),
+  );
 }
