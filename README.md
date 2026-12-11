@@ -806,6 +806,10 @@ are rejected. Existing destination IDs are preserved. Pause or resume using
 `set-connector-status` with `status: "paused"` or `status: "active"`; the same
 durable consumers are retained, subject to broker retention.
 
+Serialize destination edits across clients. This existing API operation replaces
+the complete list and has no client revision precondition; concurrent edits can
+overwrite additions.
+
 Creating connectors, adding destinations, and changing status require a user
 credential with organization-admin access. Credentials are encrypted by RawTree
 and omitted from connector responses. Do not repeat passwords, tokens, or NKey

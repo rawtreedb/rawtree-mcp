@@ -1,6 +1,7 @@
 import {
   type CreateConnectorInput,
   connectorDestinations,
+  destinationInput,
   type NewConnectorDestinationInput,
   sameDestination,
 } from './connectors.js';
@@ -1047,15 +1048,16 @@ export class RawTreeClient {
   ): Promise<unknown> {
     const connector = await this.getConnector(connectorId, scope);
     const destinations = connectorDestinations(connector, destination);
+    const normalized = destinationInput.parse(destination);
     const existing = destinations.find(
       (candidate) =>
-        candidate.database === destination.database &&
-        candidate.table === destination.table,
+        candidate.database === normalized.database &&
+        candidate.table === normalized.table,
     );
     if (existing) {
-      if (sameDestination(existing, destination)) return connector;
+      if (sameDestination(existing, normalized)) return connector;
       throw new Error(
-        `Connector already has a destination for ${destination.database}.${destination.table} with different source settings.`,
+        `Connector already has a destination for ${normalized.database}.${normalized.table} with different source settings.`,
       );
     }
 
@@ -1063,7 +1065,7 @@ export class RawTreeClient {
       'PATCH',
       `${this.apiPath('/connectors')}/${encodePathPart(connectorId)}`,
       this.clusterScoped(
-        { body: { destinations: [...destinations, destination] } },
+        { body: { destinations: [...destinations, normalized] } },
         scope,
       ),
     );

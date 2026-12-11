@@ -149,7 +149,7 @@ export function addConnectorTools(
 
 **Auth:** Requires organization-admin access.
 
-**Safety:** Confirm the exact organization, cluster, connector ID, source topics or stream, consumer group or durable consumer, database, and table before calling.`,
+**Safety:** Confirm the exact organization, cluster, connector ID, source topics or stream, consumer group or durable consumer, database, and table before calling. Serialize destination edits across clients: the API replaces the complete destination list and does not provide a conditional update, so concurrent edits can overwrite additions.`,
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,

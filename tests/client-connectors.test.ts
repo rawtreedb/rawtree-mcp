@@ -202,6 +202,44 @@ describe('RawTreeClient connector routes', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('normalizes Kafka fields for PATCH and subsequent idempotent comparison', async () => {
+    const calls: RecordedCall[] = [];
+    const destination = {
+      topics: [' refunds '],
+      group_id: ' refund-reader ',
+      database: 'default',
+      table: 'refunds',
+    };
+    const normalized = {
+      ...destination,
+      topics: ['refunds'],
+      group_id: 'refund-reader',
+    };
+    const updated = {
+      ...connector,
+      destinations: [
+        ...connector.destinations,
+        { id: 'destination-2', ...normalized },
+      ],
+    };
+    const client = new RawTreeClient({
+      apiKey: 'oauth_token',
+      fetchFn: sequenceFetch(
+        [jsonResponse(connector), jsonResponse(updated), jsonResponse(updated)],
+        calls,
+      ),
+    });
+
+    await client.addConnectorDestination('connector/id', destination, scope);
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({
+      destinations: [...connector.destinations, normalized],
+    });
+    await expect(
+      client.addConnectorDestination('connector/id', destination, scope),
+    ).resolves.toEqual(updated);
+    expect(calls.map(({ init }) => init.method)).toEqual(['GET', 'PATCH', 'GET']);
+  });
+
   it('rejects S3 destination changes before sending PATCH', async () => {
     const calls: RecordedCall[] = [];
     const client = new RawTreeClient({
