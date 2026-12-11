@@ -1,9 +1,4 @@
-import {
-  type CreateConnectorInput,
-  connectorDestinations,
-  type NewConnectorDestinationInput,
-  sameDestination,
-} from './connectors.js';
+import type { CreateConnectorInput } from './connectors.js';
 
 export type {
   ConnectorDestinationInput,
@@ -1038,35 +1033,6 @@ export class RawTreeClient {
         window_seconds: windowSeconds,
       },
     });
-  }
-
-  async addConnectorDestination(
-    connectorId: string,
-    destination: NewConnectorDestinationInput,
-    scope: Omit<RawTreeScope, 'database'> = {},
-  ): Promise<unknown> {
-    const connector = await this.getConnector(connectorId, scope);
-    const destinations = connectorDestinations(connector, destination);
-    const existing = destinations.find(
-      (candidate) =>
-        candidate.database === destination.database &&
-        candidate.table === destination.table,
-    );
-    if (existing) {
-      if (sameDestination(existing, destination)) return connector;
-      throw new Error(
-        `Connector already has a destination for ${destination.database}.${destination.table} with different source settings.`,
-      );
-    }
-
-    return this.requestJson(
-      'PATCH',
-      `${this.apiPath('/connectors')}/${encodePathPart(connectorId)}`,
-      this.clusterScoped(
-        { body: { destinations: [...destinations, destination] } },
-        scope,
-      ),
-    );
   }
 
   async setConnectorStatus(

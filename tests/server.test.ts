@@ -56,7 +56,6 @@ describe('createMcpServer', () => {
         'get-connector',
         'create-connector',
         'get-connector-metrics',
-        'add-connector-destination',
         'set-connector-status',
         'install-app',
         'uninstall-app',
@@ -417,26 +416,9 @@ describe('createMcpServer', () => {
       destructiveHint: false,
     });
 
-    const addDestination = tools.find(
-      (candidate) => candidate.name === 'add-connector-destination',
-    );
-    expect(addDestination?.inputSchema.required).toEqual([
-      'connectorId',
-      'destination',
-    ]);
-    expect(addDestination?.inputSchema.properties.destination).toMatchObject({
-      anyOf: [
-        expect.objectContaining({ required: ['topics', 'database', 'table'] }),
-        expect.objectContaining({
-          required: ['nats_stream', 'nats_consumer', 'database', 'table'],
-        }),
-      ],
-    });
-    expect(addDestination?.annotations).toMatchObject({
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: true,
-    });
+    expect(
+      tools.some((tool) => tool.name === 'add-connector-destination'),
+    ).toBe(false);
 
     const setConnectorStatus = tools.find(
       (candidate) => candidate.name === 'set-connector-status',
