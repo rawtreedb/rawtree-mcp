@@ -187,6 +187,11 @@ export function connectorDestinations(
   value: unknown,
   requested: NewConnectorDestinationInput,
 ): ConnectorDestinationInput[] {
+  if (z.object({ type: z.literal('s3') }).safeParse(value).success) {
+    throw new Error(
+      'S3 connector configuration is immutable. Delete and recreate the connector to change its destinations or settings.',
+    );
+  }
   const parsed = storedConnector.safeParse(value);
   if (!parsed.success)
     throw new Error(

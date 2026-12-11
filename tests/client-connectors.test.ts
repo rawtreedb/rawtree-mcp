@@ -109,6 +109,161 @@ describe('RawTreeClient connector routes', () => {
     expect(calls[0].init.body).toBe(JSON.stringify(input));
   });
 
+  it('preserves current destinations when adding a destination', async () => {
+    const calls: RecordedCall[] = [];
+    const updated = {
+      ...connector,
+      destinations: [
+        ...connector.destinations,
+        {
+          id: 'destination-2',
+          topics: ['refunds'],
+          group_id: 'refunds-rawtree',
+          database: 'default',
+          table: 'refunds',
+        },
+      ],
+    };
+    const client = new RawTreeClient({
+      apiKey: 'oauth_token',
+      fetchFn: sequenceFetch(
+        [jsonResponse(connector), jsonResponse(updated)],
+        calls,
+      ),
+    });
+
+    await expect(
+      client.addConnectorDestination(
+        'connector/id',
+        {
+          topics: ['refunds'],
+          group_id: 'refunds-rawtree',
+          database: 'default',
+          table: 'refunds',
+        },
+        scope,
+      ),
+    ).resolves.toEqual(updated);
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1].init.method).toBe('PATCH');
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({
+      destinations: [
+        connector.destinations[0],
+        {
+          topics: ['refunds'],
+          group_id: 'refunds-rawtree',
+          database: 'default',
+          table: 'refunds',
+        },
+      ],
+    });
+  });
+
+  it('treats an existing matching destination as an idempotent success', async () => {
+    const calls: RecordedCall[] = [];
+    const client = new RawTreeClient({
+      apiKey: 'oauth_token',
+      fetchFn: sequenceFetch([jsonResponse(connector)], calls),
+    });
+
+    await expect(
+      client.addConnectorDestination(
+        'connector/id',
+        {
+          topics: ['orders'],
+          database: 'default',
+          table: 'orders',
+        },
+        scope,
+      ),
+    ).resolves.toEqual(connector);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('rejects conflicting settings for an existing destination', async () => {
+    const calls: RecordedCall[] = [];
+    const client = new RawTreeClient({
+      apiKey: 'oauth_token',
+      fetchFn: sequenceFetch([jsonResponse(connector)], calls),
+    });
+
+    await expect(
+      client.addConnectorDestination(
+        'connector/id',
+        {
+          topics: ['different-topic'],
+          database: 'default',
+          table: 'orders',
+        },
+        scope,
+      ),
+    ).rejects.toThrow('with different source settings');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('normalizes Kafka fields for PATCH and subsequent idempotent comparison', async () => {
+    const calls: RecordedCall[] = [];
+    const destination = {
+      topics: [' refunds '],
+      group_id: ' refund-reader ',
+      database: 'default',
+      table: 'refunds',
+    };
+    const normalized = {
+      ...destination,
+      topics: ['refunds'],
+      group_id: 'refund-reader',
+    };
+    const updated = {
+      ...connector,
+      destinations: [
+        ...connector.destinations,
+        { id: 'destination-2', ...normalized },
+      ],
+    };
+    const client = new RawTreeClient({
+      apiKey: 'oauth_token',
+      fetchFn: sequenceFetch(
+        [jsonResponse(connector), jsonResponse(updated), jsonResponse(updated)],
+        calls,
+      ),
+    });
+
+    await client.addConnectorDestination('connector/id', destination, scope);
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({
+      destinations: [...connector.destinations, normalized],
+    });
+    await expect(
+      client.addConnectorDestination('connector/id', destination, scope),
+    ).resolves.toEqual(updated);
+    expect(calls.map(({ init }) => init.method)).toEqual([
+      'GET',
+      'PATCH',
+      'GET',
+    ]);
+  });
+
+  it('rejects S3 destination changes before sending PATCH', async () => {
+    const calls: RecordedCall[] = [];
+    const client = new RawTreeClient({
+      apiKey: 'oauth_token',
+      fetchFn: sequenceFetch(
+        [jsonResponse({ ...connector, type: 's3' })],
+        calls,
+      ),
+    });
+
+    await expect(
+      client.addConnectorDestination(
+        'connector/id',
+        { topics: ['orders'], database: 'default', table: 'orders' },
+        scope,
+      ),
+    ).rejects.toThrow('S3 connector configuration is immutable');
+    expect(calls.map(({ init }) => init.method)).toEqual(['GET']);
+  });
+
   it('sets connector status without replacing other fields', async () => {
     const calls: RecordedCall[] = [];
     const client = new RawTreeClient({
