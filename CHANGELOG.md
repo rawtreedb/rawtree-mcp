@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.12
+
+- `run-query` accepts `parameters` to bind values to `{name:Type}` placeholders in read queries and `INSERT ... SELECT`, instead of interpolating them into the SQL.
+- Add `run-workflow` to execute a saved workflow once with optional placeholder `parameters` and an `idempotency_key`. Scheduled workflows reject parameterized SQL.
+- Add `list-workflow-runs`, `cancel-workflow-run`, and `list-workflow-logs` to follow, stop, and debug workflow runs.
+
 ## 0.4.11
 
 - `list-clusters` now returns healthy clusters when a regional proxy responds with HTTP 403. Check `unavailable_regions` for regions to retry. [Example request and response](https://github.com/rawtreedb/rawtree-mcp/pull/59).
