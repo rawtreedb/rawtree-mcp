@@ -208,78 +208,18 @@ describe('connector tools over MCP', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('appends a NATS destination and preserves existing IDs and source fields', async () => {
-    respond(connector);
-    respond({ id: connector.id });
-    const added = {
-      ...destination,
-      nats_consumer: 'refund-reader',
-      table: 'refunds',
-    };
-    const result = await client.callTool({
-      name: 'add-connector-destination',
-      arguments: { ...scope, connectorId: connector.id, destination: added },
-    });
-    expect(result.isError).not.toBe(true);
-    expect(calls.map(({ init }) => init.method)).toEqual(['GET', 'PATCH']);
-    expect(calls[1].url.pathname).toBe('/v1/connectors/nats%2Fid');
-    expect(JSON.parse(String(calls[1].init.body))).toEqual({
-      destinations: [...connector.destinations, added],
-    });
-  });
-
-  it.each([
-    { label: 'same destination', requested: destination, error: false },
-    {
-      label: 'different stream',
-      requested: { ...destination, nats_stream: 'OTHER' },
-      error: true,
-    },
-    {
-      label: 'different consumer',
-      requested: { ...destination, nats_consumer: 'other' },
-      error: true,
-    },
-    {
-      label: 'Kafka fields',
-      requested: { ...kafkaDestination, table: 'new_table' },
-      error: true,
-    },
-  ])('handles $label without PATCH', async ({ requested, error }) => {
-    respond(connector);
-    const result = await client.callTool({
-      name: 'add-connector-destination',
-      arguments: {
-        ...scope,
-        connectorId: connector.id,
-        destination: requested,
-      },
-    });
-    expect(Boolean(result.isError)).toBe(error);
-    expect(calls).toHaveLength(1);
-  });
-
-  it.each([
-    {
-      type: 'kafka',
-      destinations: [
-        { id: 'kafka-dest', ...kafkaDestination, group_id: 'reader' },
-      ],
-    },
-    { type: 'postgres', destinations: [] },
-    { type: 'nats', destinations: [{ ...destination }] },
-    {
-      type: 'nats',
-      destinations: [{ id: 'broken', database: 'default', table: 'events' }],
-    },
-  ])('rejects mismatched or malformed stored connector %j without PATCH', async (stored) => {
-    respond(stored);
-    const result = await client.callTool({
-      name: 'add-connector-destination',
-      arguments: { ...scope, connectorId: connector.id, destination },
-    });
-    expect(result.isError).toBe(true);
-    expect(calls).toHaveLength(1);
+  it('does not expose a connector configuration mutation tool', async () => {
+    const listed = await client.listTools();
+    expect(
+      listed.tools.some((tool) => tool.name === 'add-connector-destination'),
+    ).toBe(false);
+    await expect(
+      client.callTool({
+        name: 'add-connector-destination',
+        arguments: { ...scope, connectorId: connector.id, destination },
+      }),
+    ).rejects.toThrow();
+    expect(calls).toHaveLength(0);
   });
 
   it.each([
