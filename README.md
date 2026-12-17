@@ -5,13 +5,13 @@ An MCP server for [RawTree](https://rawtree.com/), an analytics database for uns
 ## Features
 
 - **Queries** — Execute SQL reads and supported writes, including inserts from queries, table configuration, and access management, with permissions enforced by the Query API.
-- **Workflows** — Create, inspect, update, pause, resume, and delete scheduled SQL workflows with HTTP or table sinks.
+- **Workflows** — Create, inspect, update, pause, resume, and delete scheduled SQL workflows with HTTP, table, or Slack sinks.
 - **Saved queries** — List, create, update, and delete saved SQL definitions. Run a saved query by passing its SQL and database to `run-query`.
 - **Ingest** — Insert a single JSON object, arrays of JSON objects, or public URL data.
 - **Tables** — List tables, inspect columns, sizes, sorting keys, TTL, and engine settings, create and update table configuration, and delete tables after explicit confirmation.
 - **Logs** — Inspect RawTree query and insert history with structured filters for type, status, origin, table, hints, time window, and pagination.
 - **API Keys** — List, create, and revoke RawTree API keys for a cluster. Creation responses include the one-time API key value and expiration.
-- **Organizations** — List organizations and manage their members and roles with an OAuth-authenticated user.
+- **Organizations** — List organizations (all organizations for a user credential such as OAuth, or the bound organization for a database API key) and manage members and roles with a user credential.
 - **Databases** — List, create, verify S3 access for, and delete databases in a cluster.
 - **Clusters** — List, inspect, pause, resume, discover current creation options, verify optional customer-owned S3 access, configure independent per-database S3 access, and provision vertically autoscaling dedicated clusters after explicit confirmation where required. RawTree enforces user and organization-admin authorization.
 - **Apps** — List the app catalog for a cluster, inspect installation state, and install or uninstall apps after explicit confirmation.
@@ -204,11 +204,14 @@ separate SQL allowlist.
 | Cache query | `admin` or signed-in session (table-create permission) | `SELECT ... CACHE INTO [database.]view [EVERY\|AFTER interval] [TTL interval [FROM LAST READ]]`. Destinations must be in the selected user database; intervals use numeric literal/unit pairs. No `url()`/`urlCluster()` sources. |
 | Create table | `admin` or signed-in session | `CREATE TABLE [IF NOT EXISTS] <table> ENGINE = ReplicatedRawMergeTree [ORDER BY <expressions>] [TTL <expr> [DELETE [WHERE <condition>]]] [SETTINGS name = value, ...]`. Selected user database only. Optional `ON CLUSTER 'default'`; no columns, engine arguments, other engines, or `AS SELECT`. TTL supports row deletion only; TTL and settings reject subqueries. |
 | Table configuration | `admin` or signed-in session | `ALTER TABLE <table> MODIFY ORDER BY ...`, `MODIFY TTL <expr> [DELETE [WHERE <condition>]]`, `MODIFY SETTING name = value, ...`, `RESET SETTING name, ...`, or `ADD/MATERIALIZE/CLEAR/DROP PROJECTION` or `INDEX`, including text indexes. One operation, in the selected user database; no `ON CLUSTER` or `IN PARTITION`. TTL supports row deletion only; TTL and settings reject subqueries. Settings use engine-supported names. `ADD` accepts `IF NOT EXISTS`; `MATERIALIZE/CLEAR/DROP` accept `IF EXISTS`. Index creation requires an expression and `TYPE`, with optional positive integer `GRANULARITY`; no `AFTER`. |
+| Row mutations | `read_write`, `admin`, or signed-in session | `DELETE FROM <table> WHERE <condition>`, `ALTER TABLE <table> DELETE WHERE <condition>`, or `ALTER TABLE <table> UPDATE <column> = <expression> [, ...] WHERE <condition>`. One table in the selected user database; `WHERE` is required and the statement waits for all replicas. Up to 512 tokens; no subqueries, joins, backslash escapes, or per-statement settings. `DELETE FROM` is a lightweight delete; the `ALTER` forms are classic mutations. Standalone `UPDATE ... SET` is rejected. Returns no affected-row count; inspect `system.mutations`. |
+| Materialized views | `admin` or signed-in session | `CREATE MATERIALIZED VIEW [IF NOT EXISTS] <view> ENGINE = ReplicatedRawMergeTree [ORDER BY <expression>] AS SELECT ...`, or `CREATE MATERIALIZED VIEW [IF NOT EXISTS] <view> TO <table> AS SELECT ...`. Selected user database only; the view and target table must be in that database. No `url()`/`urlCluster()` sources. A database with custom S3 storage requires the `TO` form. |
 | Cancel mutations | `admin` or signed-in session | `KILL MUTATION WHERE table = '<table>' [AND mutation_id = '<id>']`. The backend adds the selected user database filter. Only these equality conditions are accepted, in either order; doubled quotes are supported, backslash escapes are not. |
 | Roles and grants | `admin` or organization administrator session | `CREATE ROLE <name>`, `DROP ROLE [IF EXISTS] <name>`, `GRANT SELECT/INSERT [(columns)] ON <database>.<table> TO <role>`. Grants may combine both privileges and use `database.*` or `*.*`. The grant target must be an existing role. No user grants, inheritance, delegation, `REVOKE`, or role replacement. |
 | Workloads and resources | `admin` or organization administrator session | `CREATE [OR REPLACE] WORKLOAD/RESOURCE`, `CREATE WORKLOAD/RESOURCE IF NOT EXISTS`, `DROP WORKLOAD/RESOURCE [IF EXISTS]`. Workloads accept `IN <parent>` and numeric/string `SETTINGS`, optionally `FOR <resource>`. Resources accept `MASTER THREAD`, `WORKER THREAD`, `READ/WRITE DISK <name>`, and `READ/WRITE ANY DISK`; no memory or query-slot resources. |
 | Settings profiles | `admin` or organization administrator session | `CREATE SETTINGS PROFILE [OR REPLACE \| IF NOT EXISTS]` and `DROP SETTINGS PROFILE [IF EXISTS]`. Only `workload = '<name>'` and `use_concurrency_control = 0/1`, optionally `READONLY`/`CONST`, assigned `TO` 1–32 distinct existing roles. No user targets, inheritance, other settings, or `ALTER`. |
 | Row policies | `admin` or organization administrator session | `CREATE ROW POLICY [OR REPLACE \| IF NOT EXISTS]` and `DROP ROW POLICY [IF EXISTS]`, on one table in the selected user database. A scalar `SELECT USING` filter, optional `AS PERMISSIVE/RESTRICTIVE`, and 1–32 distinct existing roles. No subqueries, wildcard/user targets, access-storage selectors, or `ALTER`. |
+| Masking policies | organization user or `admin` API key | `CREATE [OR REPLACE \| IF NOT EXISTS] MASKING POLICY <name> ON <table> UPDATE <column> = <expression> [, ...] [WHERE <condition>] TO <roles>` and `DROP MASKING POLICY [IF EXISTS] <name> ON <table>`, on one table in the selected user database. Targets must be existing roles. |
 | Named collections | `admin` or organization administrator session | `CREATE NAMED COLLECTION [IF NOT EXISTS] <name> AS key = literal, ...`. Unique keys with string, numeric, or boolean literals and optional `OVERRIDABLE`/`NOT OVERRIDABLE`. No expressions, replacement, `ALTER`, or `DROP`. |
 | HTTP handlers | `admin` or organization administrator session | `CREATE HANDLER [IF NOT EXISTS] <name> URL '/path' [METHODS (GET)] AS SELECT ...`, `ALTER HANDLER <name> URL '/path' [METHODS (GET)] AS SELECT ...`, `DROP HANDLER [IF EXISTS] <name>`. Selected cluster and database; exact paths and read-only SELECT only. No `URL REGEXP`, other methods, or `url()`/`urlCluster()` sources. Optional `ON CLUSTER 'default'` follows the name; SQL executes as submitted, without adding it automatically. Parameters cannot use Platform database or execution setting names. |
 
@@ -217,8 +220,8 @@ even if their roles have insert grants; their inserts use the JSON insert API.
 Grant, profile, and policy targets must be existing roles without same-named
 database users. Profiles and policies reject selectors such as `ALL`, `NONE`,
 and `CURRENT_USER`. All write families reject RawTree's internal organization.
-Table writes and row policies reject system databases. Mutations outside the listed forms, including
-`UPDATE`, standalone `DELETE`, `DROP TABLE`, and other `ALTER` operations, are unsupported; use
+Table writes and row policies reject system databases. Statements outside the listed forms, including
+standalone `UPDATE`, `DROP TABLE`, `RENAME TABLE`, and column or partition `ALTER` operations, are unsupported; use
 `delete-table` for table deletion.
 
 Role, workload/resource, profile, policy, and named-collection management accept
@@ -568,7 +571,7 @@ Structured log filters include:
 
 ### Organizations
 
-- `list-organizations` — List organizations available to the authenticated user. Requires a user credential such as OAuth.
+- `list-organizations` — List organizations available to the authenticated credential. A user credential such as OAuth lists every organization the user belongs to; a database API key lists only its own bound organization, with a null role.
 - `list-organization-members` — List accepted members of an organization with their user IDs and roles.
 - `add-organization-member` — Send an organization member invitation after confirming the organization and email address. Membership starts after acceptance.
 - `update-organization-member` — Change an accepted member's role to `admin` or `member` after explicit confirmation.
